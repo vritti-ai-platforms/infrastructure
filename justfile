@@ -103,11 +103,37 @@ _tf cmd folder:
 # Core roles: the top-level tofu role folders that run the core agent (apw1, dev1, …; auto-discovered).
 core_envs := `ls -d tofu/*/ 2>/dev/null | xargs -n1 basename | grep -vxE 'modules|infisical|network|cloud' | sort -u | tr '\n' ' '`
 
+# (internal) make a tofu folder readable on THIS machine: required tools present, and `tofu init` run once if the
+# folder was never initialised here (.terraform/ is per-machine, not in git — a fresh clone can't read state).
+_tf-ready folder:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for c in tofu jq infisical; do
+      command -v "$c" >/dev/null || { echo "missing '$c' on this machine — brew install opentofu jq infisical/get-cli/infisical" >&2; exit 1; }
+    done
+    cd "tofu/{{folder}}"
+    if [ ! -f .terraform/terraform.tfstate ]; then
+      echo "── first use of tofu/{{folder}} on this machine — running tofu init ──" >&2
+      infisical run --silent -- tofu init -input=false </dev/null >/tmp/vritti-tf-init.log 2>&1 \
+        || { echo "tofu init failed in tofu/{{folder}}:" >&2; tail -20 /tmp/vritti-tf-init.log >&2; \
+             echo "(logged in to Infisical? 'infisical login --domain=https://infisical.vrittiai.com/api')" >&2; exit 1; }
+    fi
+
+# (internal) read one tofu output from a folder's state as JSON, showing the REAL error if it fails
+_tf-output folder output:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just _tf-ready "{{folder}}"
+    cd "tofu/{{folder}}"
+    if ! infisical run --silent -- tofu output -json {{output}} </dev/null 2>/tmp/vritti-tf-output.err; then
+      echo "reading output '{{output}}' from tofu/{{folder}} failed:" >&2; tail -20 /tmp/vritti-tf-output.err >&2; exit 1
+    fi
+
 # (internal) the ACTIVE VM's IP for a role, from tofu state
 _active-ip role:
     #!/usr/bin/env bash
     set -euo pipefail
-    v=$(cd tofu/network/cloudflare && infisical run --silent -- tofu output -json vm_ip </dev/null 2>/dev/null | jq -r --arg r "{{role}}" '.[$r] // empty')
+    v=$(just _tf-output network/cloudflare vm_ip | jq -r --arg r "{{role}}" '.[$r] // empty')
     [ -n "$v" ] || { echo "'{{role}}' is not active on any provider (tofu/network/cloudflare output vm_ip: not in local.vm_provider, or not applied)" >&2; exit 1; }
     echo "$v"
 
@@ -115,7 +141,7 @@ _active-ip role:
 _active-provider role:
     #!/usr/bin/env bash
     set -euo pipefail
-    v=$(cd tofu/network/cloudflare && infisical run --silent -- tofu output -json vm_provider </dev/null 2>/dev/null | jq -r --arg r "{{role}}" '.[$r] // empty')
+    v=$(just _tf-output network/cloudflare vm_provider | jq -r --arg r "{{role}}" '.[$r] // empty')
     [ -n "$v" ] || { echo "'{{role}}' is not active on any provider (tofu/network/cloudflare output vm_provider)" >&2; exit 1; }
     echo "$v"
 
@@ -194,6 +220,7 @@ ansi-core-apw1-tunnel action="" env="":
       # The token lives in the infrastructure project's tofu state; ansible/core is pinned to the
       # vritti-core project and has no R2 creds, so fetch it here and pass it through the env.
       echo "── reading ${sel}_tunnel_token from tofu/network/cloudflare ──"
+      just _tf-ready network/cloudflare
       token=$(cd tofu/network/cloudflare && infisical run --silent -- tofu output -raw "${sel}_tunnel_token")
       [ -n "$token" ] || { echo "empty ${sel}_tunnel_token — does tofu/network/cloudflare define a tunnel for '${sel}', and has it been applied?" >&2; exit 1; }
       cd ansible/core && CF_TUNNEL_TOKEN="$token" \
@@ -254,7 +281,7 @@ move role="" to="":
       || { echo "move: role must be one of: $roles/ provider one of: $providers(got '$role' → '$to')" >&2; exit 1; }
     from=$(just _active-provider "$role"); from_ip=$(just _active-ip "$role")
     [ "$from" != "$to" ] || { echo "move: '$role' is already active on $to — nothing to move" >&2; exit 1; }
-    to_ip=$(cd "tofu/network/$to" && infisical run --silent -- tofu output -json ips </dev/null 2>/dev/null | jq -r --arg r "$role" '.[$r] // empty')
+    to_ip=$(just _tf-output "network/$to" ips 2>/dev/null | jq -r --arg r "$role" '.[$r] // empty')
     [ -n "$to_ip" ] || { echo "move: no '$role' IP in tofu/network/$to — add \"$role\" to its vms + apply, then apply tofu/$role/$to" >&2; exit 1; }
     ssh -o BatchMode=yes -o ConnectTimeout=10 "ubuntu@$to_ip" true \
       || { echo "move: cannot SSH to $to_ip — is tofu/$role/$to applied and your key pushed (just ssh-key)?" >&2; exit 1; }
