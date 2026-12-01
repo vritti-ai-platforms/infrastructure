@@ -224,11 +224,73 @@
         cmd: docker exec -u postgres postgres pgbackrest --stanza={{ cloud_backrest_stanza }} stanza-create
       changed_when: false
 
-    - name: Seed an initial full backup (repo1 local + repo2 R2)
+    # Full backups are taken HERE only when a repo needs one — not on every converge (an R2 full takes minutes).
+    # Per repo (1 = local volume, 2 = R2): the age of its newest FULL and of its newest backup of ANY type, from
+    # `pgbackrest info` (jq on the host). Output lines: "<repo> <full-age-days> <any-age-days>", -1 = none yet.
+    - name: Read the age of each backup repo's newest full / newest backup
+      ansible.builtin.shell: |
+        set -o pipefail
+        docker exec -u postgres postgres pgbackrest --stanza={{ cloud_backrest_stanza }} --output=json info 2>/dev/null \
+          | grep -v 'WARN:' \
+          | jq -r --argjson now "$(date +%s)" '
+              .[0] as $s
+              | $s.repo[].key as $r
+              | ([$s.backup[]? | select(.database["repo-key"] == $r)]) as $b
+              | ([$b[] | select(.type == "full") | .timestamp.stop] | max) as $full
+              | ([$b[] | .timestamp.stop] | max) as $any
+              | "\($r) \(if $full then ((($now - $full) / 8640 | floor) / 10) else -1 end) \(if $any then ((($now - $any) / 8640 | floor) / 10) else -1 end)"'
+      args:
+        executable: /bin/bash
+      register: cloud_backup_ages
+      changed_when: false
+
+    # The Sunday cron keeps every repo's newest full under 7 days, so a full older than the threshold means that
+    # cron FAILED — warn loudly (someone should read the log), and the next task takes the missing full.
+    - name: WARN — a repo's newest full backup is older than {{ cloud_backup_full_max_age_days }} days (weekly full cron failing?)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: backup repo{{ item.split()[0] }}'s newest FULL backup is {{ item.split()[1] }} days old
+          (> {{ cloud_backup_full_max_age_days }}). The Sunday full cron is failing — check
+          /var/log/vritti-cloud-backup.log. Taking a full now.
+      loop: "{{ cloud_backup_ages.stdout_lines }}"
+      loop_control:
+        label: "repo{{ item.split()[0] }}"
+      when: (item.split()[1] | float) > (cloud_backup_full_max_age_days | float)
+
+    # Warning only — no backup is taken for this: WAL archiving still protects the data between backups.
+    - name: WARN — a repo's newest backup is older than {{ cloud_backup_any_max_age_days }} days (nightly cron failing?)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: backup repo{{ item.split()[0] }}'s newest backup (any type) is {{ item.split()[2] }} days old
+          (> {{ cloud_backup_any_max_age_days }}). The nightly incremental cron is failing — check
+          /var/log/vritti-cloud-backup.log.
+      loop: "{{ cloud_backup_ages.stdout_lines }}"
+      loop_control:
+        label: "repo{{ item.split()[0] }}"
+      when: (item.split()[2] | float) > (cloud_backup_any_max_age_days | float)
+
+    # Missing (new environment, or the local repo right after a cloud move) or older than the threshold → a full in
+    # THAT repo only. Healthy repos are skipped, so a routine `all` takes no backup at all.
+    - name: Take a full backup in each repo whose newest full is missing or older than {{ cloud_backup_full_max_age_days }} days
       ansible.builtin.command:
-        cmd: /opt/vritti/backup/scripts/backup-full.sh
-      register: initial_backup
-      changed_when: initial_backup.rc == 0
+        cmd: >-
+          docker exec -u postgres postgres pgbackrest --stanza={{ cloud_backrest_stanza }}
+          --repo={{ item.split()[0] }} --type=full backup
+      loop: "{{ cloud_backup_ages.stdout_lines }}"
+      loop_control:
+        label: >-
+          repo{{ item.split()[0] }} (newest full: {{ 'none' if (item.split()[1] | float) < 0 else item.split()[1] ~ ' days' }})
+      when: >-
+        (item.split()[1] | float) < 0
+        or (item.split()[1] | float) > (cloud_backup_full_max_age_days | float)
+      changed_when: true
+
+    - name: Report the backup state per repo
+      ansible.builtin.debug:
+        msg: >-
+          {% for l in cloud_backup_ages.stdout_lines %}repo{{ l.split()[0] }}: newest full
+          {{ 'none' if (l.split()[1] | float) < 0 else l.split()[1] ~ 'd' }}, newest backup
+          {{ 'none' if (l.split()[2] | float) < 0 else l.split()[2] ~ 'd' }}{{ '; ' if not loop.last }}{% endfor %}
 
     - name: Schedule weekly full backup (Sun 02:00 UTC)
       ansible.builtin.cron:

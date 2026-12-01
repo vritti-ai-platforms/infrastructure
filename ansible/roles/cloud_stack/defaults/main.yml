@@ -40,3 +40,9 @@ cloud_backrest_repo1_cipher_pass: "{{ lookup('env', 'ANSI_CLOUD_BACKREST_REPO1_C
 cloud_backrest_repo2_cipher_pass: "{{ lookup('env', 'ANSI_CLOUD_BACKREST_REPO2_CIPHER_PASS') }}"
 cloud_backrest_repo_path: "{{ lookup('env', 'ANSI_CLOUD_BACKREST_REPO_PATH') | default('/pgbackrest', true) }}"
 cloud_backrest_enabled: "{{ (cloud_backrest_r2_bucket | default('') | length > 0) }}"
+
+# `all` takes a full backup in a repo ONLY when its newest full is missing or older than this (the Sunday full
+# cron keeps a healthy repo under 7 days, so 8 = a week + a day of margin). Routine converges take no backup.
+cloud_backup_full_max_age_days: 8
+# Warn (no backup) when a repo's newest backup of ANY type is older than this — the nightly incrementals failing.
+cloud_backup_any_max_age_days: 2

@@ -50,6 +50,11 @@ just ansi-cloud all       # full converge: host + Postgres, migrations, cloud-se
 just move cloud excloud   # move the cloud VM to another provider (prepare, copy DB, start, flip DNS)
 ```
 
+`all` takes a full backup **only where needed** — per repo (1 = local, 2 = R2), when its newest full is missing or
+older than `cloud_backup_full_max_age_days` (8; the Sunday cron keeps a healthy repo under 7). A routine `all` takes
+no backup; it warns when a full is over 8 days old (weekly cron failing) or any backup is over 2 days old (nightly
+incrementals failing).
+
 `all` **refuses to start on an empty `/opt/vritti/pgdata`** (that would create a new, empty cloud DB). `just move` copies
 the data before starting; for a truly brand-new environment run `just ansi-cloud all fresh`.
 
