@@ -35,24 +35,6 @@ provider "registry.opentofu.org/cloudflare/cloudflare" {
   ]
 }
 
-provider "registry.opentofu.org/excloud-dev/excloud" {
-  version     = "0.5.0"
-  constraints = "~> 0.2"
-  hashes = [
-    "h1:+UDvmAq63bS+RDbBBYOABgKGG/zORUmRxkMGXasv9Xg=",
-    "h1:1clTYubcW8/p1NH+O41Ag1viim/uRSjHnIWuiLd8i1I=",
-    "h1:W2PRWe+s9XJsTDBjkGd6YWA/vSZSg67csGhXAP34nxk=",
-    "h1:f7uVbvHhSx2lMm1Cgw90QZ3GFVTa8GTPBsvuuzCXpgo=",
-    "h1:zlnmBthZgmk5+s/Cf961vWC5oqd5kbsIRjtphePGNnY=",
-    "zh:1279c5fc1877443a72317ad0a090979109cdb3ec97f86d37ef1618bc88a81a52",
-    "zh:46c94d60f772fb10160471ce28e4f6cd363be04ca38ef7aa73939e9f64a4242e",
-    "zh:59f62cf31e709f4871629b5d1f1e520f9e324af2f1a8d4096a9b3d8300ac0d07",
-    "zh:5f1ce7fc80fe5b4a974886b5b35fcedf13a0c13ba5302ef70821bc5be9e5a453",
-    "zh:d16f527a4c3c297ef4d483d0421f3924b1769fe26a868047bbb16d25e640a531",
-    "zh:f809ab383cca0a5f83072981c64208cbd7fa67e986a86ee02dd2c82333221e32",
-  ]
-}
-
 provider "registry.opentofu.org/hashicorp/random" {
   version     = "3.9.0"
   constraints = "~> 3.0"
