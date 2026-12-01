@@ -1,0 +1,62 @@
+---
+# DbLab as a single container beside the agent-managed dev stack. Ansible owns it (the agent doesn't know about
+# DbLab); the zfs role must run first (core/site.yml orders it) so the pool exists under dblab_mount_dir.
+
+- name: Require the prod core pgBackRest R2 settings (DbLab restores from them)
+  ansible.builtin.assert:
+    that:
+      - core_backrest_r2_endpoint | length > 0
+      - core_backrest_r2_bucket | length > 0
+      - core_backrest_r2_access_key | length > 0
+      - core_backrest_r2_secret_key | length > 0
+      - core_backrest_repo2_cipher_pass | length > 0
+    fail_msg: >-
+      CORE_BACKREST_R2_ENDPOINT / _BUCKET / _ACCESS_KEY / _SECRET_KEY / CORE_BACKREST_REPO2_CIPHER_PASS are missing
+      from this env's /agent/ansible secrets. They must equal what apw1's agent uses for its R2 repo.
+    quiet: true
+
+- name: Create the DbLab config dir
+  ansible.builtin.file:
+    path: "{{ dblab_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Template the DbLab server config
+  ansible.builtin.template:
+    src: dblab-server.yml.j2
+    dest: "{{ dblab_config_dir }}/server.yml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: dblab_config
+
+- name: Ensure the stack network exists (the agent creates it too; whoever runs first wins)
+  community.docker.docker_network:
+    name: "{{ dblab_network }}"
+    driver: bridge
+    state: present
+
+- name: Run DbLab (uses the docker socket to spin per-clone Postgres containers on the ZFS pool)
+  community.docker.docker_container:
+    name: dblab
+    image: "{{ dblab_image }}"
+    privileged: true
+    env:
+      DLE_COMPUTE_ENV: docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "{{ dblab_mount_dir }}:{{ dblab_mount_dir }}:rshared"
+      - "{{ dblab_config_dir }}:/home/dblab/configs"
+    networks:
+      - name: "{{ dblab_network }}"
+    networks_cli_compatible: true
+    restart_policy: unless-stopped
+    memory: "512m"
+    log_driver: json-file
+    log_options: { max-size: "10m", max-file: "3" }
+    state: started
+    # A changed server.yml only takes effect on restart.
+    restart: "{{ dblab_config.changed }}"

@@ -21,7 +21,6 @@
     - logs/nginx
     - logs/cloud
     - pgdata
-    - dblab
     - geoip
 
 - name: Give cloud-server's non-root user (nestjs) ownership of its log dir
@@ -89,7 +88,7 @@
     - { src: root.env.j2, dest: .env }
   no_log: true
 
-- name: Template compose + nginx + DbLab config
+- name: Template compose + nginx config
   ansible.builtin.template:
     src: "{{ item.src }}"
     dest: "/opt/vritti/{{ item.dest }}"
@@ -100,7 +99,6 @@
     - { src: docker-compose.yml.j2, dest: docker-compose.yml }
     - { src: nginx.conf.j2, dest: nginx/nginx.conf }
     - { src: cloud.conf.j2, dest: nginx/conf.d/cloud.conf }
-    - { src: dblab-server.yml.j2, dest: dblab/server.yml }
   # Reload nginx when a rendered conf changes — `docker compose up -d` (below) won't restart nginx
   # just because a bind-mounted file changed, so without this a cloud.conf edit never takes effect.
   # (For a quick nginx-only change without a full stack pass, use the nginx.yml playbook.)
@@ -138,11 +136,22 @@
         - verify-backup.sh
         - restore-postgres.sh
 
-- name: Ensure the external core network exists (shared edge for the agent's dev core)
-  community.docker.docker_network:
-    name: "{{ core_network_name }}"
-    driver: bridge
-    state: present
+# Guard: Postgres initialises a NEW, EMPTY database whenever /opt/vritti/pgdata is empty. On a VM that is
+# receiving a moved database that would silently start an empty cloud — so refuse unless this is a deliberate
+# brand-new environment (`just ansi-cloud <provider> all fresh` → fresh_db=true).
+- name: Check for an existing cloud database
+  ansible.builtin.stat:
+    path: /opt/vritti/pgdata/pgdata/PG_VERSION
+  register: cloud_pg_version
+
+- name: Refuse to start an EMPTY cloud database (unless fresh)
+  ansible.builtin.assert:
+    that: cloud_pg_version.stat.exists or (fresh_db | default(false) | bool)
+    fail_msg: >-
+      /opt/vritti/pgdata is empty — starting now would create a NEW, EMPTY cloud database. Moving the cloud VM?
+      Copy the data first: scripts/cloud-db-copy.sh <old-ip> <new-ip>. Truly brand-new environment? Run
+      `just ansi-cloud <provider> all fresh`.
+    quiet: true
 
 - name: Start infra services (postgres, redis, nats)
   community.docker.docker_compose_v2:
@@ -190,7 +199,7 @@
   changed_when: true
   no_log: true
 
-- name: Bring up the full cloud stack (nginx, cloud-server, dblab)
+- name: Bring up the full cloud stack (nginx, cloud-server)
   community.docker.docker_compose_v2:
     project_src: /opt/vritti
     pull: always

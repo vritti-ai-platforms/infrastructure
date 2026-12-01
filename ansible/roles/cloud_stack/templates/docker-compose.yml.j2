@@ -1,5 +1,5 @@
 # Managed by Ansible (roles/cloud_stack). The CLOUD control-plane stack on the cloud VM.
-# The dev vritti-core stack on this same host is NOT here — the agent owns that.
+# Control plane only — the dev core + DbLab run on dev1.
 name: vritti-cloud
 
 x-logging: &logging
@@ -18,7 +18,7 @@ services:
       - ./ssl:/etc/nginx/ssl:ro
       - ./www:/usr/share/nginx/html:ro
       - ./logs/nginx:/var/log/nginx
-    networks: [cloud, core]        # attaches to the agent's core net to route *.dev
+    networks: [cloud]
     mem_limit: 96m
     logging: *logging
 
@@ -165,23 +165,6 @@ services:
     mem_limit: 96m
     logging: *logging
 
-  # DbLab (thin clones) — dev-only, behind dblab. + Zero-Trust. Uses ZFS (file-vdev pool) + the
-  # docker socket to spin per-clone Postgres containers. Config in dblab/server.yml.
-  dblab:
-    image: {{ cloud_dblab_image }}
-    container_name: dblab
-    restart: unless-stopped
-    privileged: true
-    environment: [DLE_COMPUTE_ENV=docker]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - {{ dblab_mount_dir }}:{{ dblab_mount_dir }}:rshared
-      - ./dblab:/home/dblab/configs
-    expose: ["2345"]
-    networks: [cloud]
-    mem_limit: 512m
-    logging: *logging
-
 {% if cloud_backrest_enabled | bool %}
 volumes:
   pgbackrest_local:
@@ -194,6 +177,3 @@ networks:
   cloud:
     name: vritti-network
     driver: bridge
-  core:
-    name: {{ core_network_name }}
-    external: true

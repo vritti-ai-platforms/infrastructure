@@ -3,9 +3,10 @@
 # --env=<vm> --path=/agent`), so this file is identical for every VM and the inventory holds no
 # per-host data. Select the VM purely by --env; adding a VM = create its env with these secrets.
 
-# Connection — host IP from the per-env TARGET_IP secret (the reserved public IP; tofu output
-# <name>_public_ipv4). The inventory carries NO IPs.
-ansible_host: "{{ lookup('env', 'TARGET_IP') }}"
+# Connection — the VM's IP is passed as `-e target_ip=…` by the justfile, which reads the role's ACTIVE VM IP from
+# tofu state (tofu/network/cloudflare output vm_ip; during `just move`, the target provider's IP). No IP lives in
+# Infisical or in this repo.
+ansible_host: "{{ target_ip }}"
 ansible_python_interpreter: /usr/bin/python3
 ansible_user: ubuntu
 ansible_ssh_private_key_file: "~/.ssh/id_rsa"
@@ -33,6 +34,15 @@ extra_packages:
   - jq
   - ufw
   - unattended-upgrades
+
+# DbLab (thin clones of prod's DB for a dev deployment) — DEV VMs only. Per-env: ENABLE_DBLAB=true in that VM's
+# /agent/ansible secrets (e.g. dev1), plus the CORE_BACKREST_* values roles/dblab asserts. Off everywhere else.
+enable_dblab: "{{ lookup('env', 'ENABLE_DBLAB') | default('false', true) | bool }}"
+# ZFS pool backing the clones — a sparse FILE vdev on the root disk (VMs are root-only); grow as needed.
+zfs_pool: "dblab"
+zfs_vdev_file: "/opt/vritti/dblab/pool.img"
+zfs_vdev_size: "40G"
+zfs_mount_dir: "/var/lib/dblab/pools"
 
 # Docker.
 docker_apt_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"

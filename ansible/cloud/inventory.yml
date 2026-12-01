@@ -1,5 +1,5 @@
-# One fixed host — the cloud control-plane VM. Its IP comes from the CLOUD_TARGET_IP secret
-# (infrastructure/prod), so no IP is hardcoded here (see group_vars/cloud.yml). Provisioned by site.yml.
+# One host — the cloud control-plane VM. Its IP comes from tofu via `just ansi-cloud <aws|excloud> <action>`
+# (-e target_ip=…; see group_vars/cloud.yml), so no IP is hardcoded here or kept in Infisical.
 cloud:
   hosts:
     vritti-cloud: {}

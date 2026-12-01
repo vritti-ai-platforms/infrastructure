@@ -105,6 +105,45 @@
     - udp
   when: allow_acme_dns | default(false) | bool
 
+# acme-dns also has to BIND host :53 — but stock Ubuntu's systemd-resolved stub listener already holds
+# 127.0.0.53:53, so Docker fails with "failed to bind host port 0.0.0.0:53/tcp: address already in use" and the
+# agent's whole reconcile stops at acme-dns (the stack never comes up). Turn the stub off on acme-dns hosts and
+# point the host resolver straight at the upstream servers (/run/systemd/resolve/resolv.conf) so the VM itself
+# can still resolve names. Done here, at prep, so the agent's FIRST reconcile on a new VM succeeds.
+- name: Free host port 53 for acme-dns (systemd-resolved stub listener off)
+  when: allow_acme_dns | default(false) | bool
+  block:
+    - name: Ensure the resolved drop-in dir exists
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Disable the resolved stub listener (127.0.0.53:53)
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/no-stub.conf
+        mode: "0644"
+        content: |
+          # Managed by Ansible (roles/base) — frees :53 for the agent's acme-dns.
+          [Resolve]
+          DNSStubListener=no
+      register: resolved_stub
+
+    - name: Point /etc/resolv.conf at the upstream resolvers (the stub is gone)
+      ansible.builtin.file:
+        src: /run/systemd/resolve/resolv.conf
+        dest: /etc/resolv.conf
+        state: link
+        force: true
+      register: resolv_link
+
+    # Restart now, not in a handler: the agent (later in this play) starts acme-dns and needs :53 free by then.
+    - name: Restart systemd-resolved to release :53
+      ansible.builtin.systemd:
+        name: systemd-resolved
+        state: restarted
+      when: resolved_stub.changed or resolv_link.changed
+
 - name: Enable UFW
   community.general.ufw:
     state: enabled

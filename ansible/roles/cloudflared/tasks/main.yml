@@ -1,6 +1,6 @@
 ---
 # Deploys cloudflared for this VM's Zero-Trust tunnel. The per-VM token comes straight from
-# the tofu network layer's output (read on the control node), so nothing is hand-copied.
+# the tofu Cloudflare network layer's output (tofu/network/cloudflare) (read on the control node), so nothing is hand-copied.
 
 - name: Read the tunnel token from tofu (control node)
   ansible.builtin.command:

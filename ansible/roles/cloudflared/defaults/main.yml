@@ -4,4 +4,6 @@
 # to the host for the admin surfaces. Ingress rules themselves live in tofu (config_src=cloudflare).
 cloudflared_image: "cloudflare/cloudflared:2024.10.1"
 tofu_bin: "tofu"
-tofu_network_dir: "{{ playbook_dir }}/../tofu/network"
+# The tofu layer that owns the tunnels (its outputs carry the tunnel tokens). playbook_dir is
+# ansible/<sub-project>, so two levels up reaches the repo root.
+tofu_network_dir: "{{ playbook_dir }}/../../tofu/network/cloudflare"

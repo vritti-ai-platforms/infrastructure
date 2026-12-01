@@ -11,7 +11,7 @@
 #   just ansi-core-apw1-tunnel              # picker menus for both action and env
 #
 # Raw form (the recipe wires CF_TUNNEL_TOKEN for you):
-#   CF_TUNNEL_TOKEN=$(cd ../../tofu/network && infisical run --silent -- tofu output -raw apw1_tunnel_token) \
+#   CF_TUNNEL_TOKEN=$(cd ../../tofu/network/cloudflare && infisical run --silent -- tofu output -raw apw1_tunnel_token) \
 #     infisical run --env=apw1 --path=/agent/ansible -- ansible-playbook db-tunnel.yml -e tunnel_action=start
 #
 # Why the token arrives as an env var instead of being read here: ansible/core is pinned to the
@@ -19,7 +19,7 @@
 # read tofu's state itself. The justfile recipe fetches it from the infrastructure project instead.
 #
 # The Cloudflare side — the tunnel, both DNS records and both Access apps — is owned by
-# tofu/network/zerotrust-apw1.tf. Until this play runs, that tunnel exists but reports Inactive, because
+# tofu/network/cloudflare/zerotrust-apw1.tf. Until this play runs, that tunnel exists but reports Inactive, because
 # no connector is attached to it.
 - name: Toggle the core VM's Zero-Trust tunnel
   hosts: core
@@ -35,12 +35,13 @@
     # Named apart from the cloud VM's `cloudflared` container so the two are never confused.
     tunnel_container: "cloudflared-tunnel"
 
-    # MUST mirror the service names in local.apw1_services (tofu/network/zerotrust-apw1.tf), i.e. the
+    # MUST mirror the service names in local.apw1_services (tofu/network/cloudflare/zerotrust-apw1.tf), i.e. the
     # host part of each ingress URL. cloudflared resolves these over docker DNS, so each one has to be a
     # container name or a network alias on this host. Asserted below rather than left to fail at
     # connection time. Override with -e tunnel_origin_services='["postgres"]' to bring up a subset.
-    tunnel_origin_services:
-      - postgres
+    # Per env: TUNNEL_ORIGIN_SERVICES in its /agent/ansible secrets, comma-separated (dev1: "dblab,gitea"); apw1
+    # defaults to postgres.
+    tunnel_origin_services: "{{ (lookup('env', 'TUNNEL_ORIGIN_SERVICES') | default('postgres', true)).split(',') | map('trim') | list }}"
 
   tasks:
     # Defaulted inside the test rather than in vars: an undefined variable would otherwise blow up as a
@@ -81,7 +82,7 @@
             that: (lookup('env', 'CF_TUNNEL_TOKEN') | default('', true)) | length > 0
             fail_msg: >-
               CF_TUNNEL_TOKEN is empty. Use `just ansi-core-apw1-tunnel start <env>`, which reads it from
-              `tofu -chdir=tofu/network output -raw <env>_tunnel_token`; a bare ansible-playbook run has
+              `tofu -chdir=tofu/network/cloudflare output -raw <env>_tunnel_token`; a bare ansible-playbook run has
               no way to reach that state.
             quiet: true
 
@@ -141,7 +142,7 @@
               These names appear in tofu's apw1 ingress but nothing running on this host answers to them:
               {{ tunnel_origin_services | difference(resolvable_names) | join(', ') }}.
               Containers here answer to: {{ resolvable_names | join(', ') }}.
-              Fix local.apw1_services in tofu/network/zerotrust-apw1.tf and re-apply, or pass
+              Fix local.apw1_services in tofu/network/cloudflare/zerotrust-apw1.tf and re-apply, or pass
               -e tunnel_origin_services='["…"]' to bring up only the routes that exist.
             quiet: true
 

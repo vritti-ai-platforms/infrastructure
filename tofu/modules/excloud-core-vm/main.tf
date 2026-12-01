@@ -29,6 +29,13 @@ resource "excloud_compute_instance" "this" {
     baseline_iops            = var.root_baseline_iops
     baseline_throughput_mbps = var.root_baseline_throughput_mbps
   }
+
+  # ssh_pubkey FORCES A REBUILD of the VM on Excloud (destroy + recreate — on apw1 that's the prod Postgres
+  # on root). The key only matters at creation (Excloud's SSH proxy handles logins), so a changed
+  # TF_VAR_SSH_PUBLIC_KEY — e.g. an Infisical personal override — must never touch a live VM.
+  lifecycle {
+    ignore_changes = [ssh_pubkey]
+  }
 }
 
 # No separate volume — everything (Docker, vritti-core, static sites, prod Postgres, pgbackrest) lives

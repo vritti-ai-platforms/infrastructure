@@ -5,8 +5,8 @@ inventory) and pinned to its own Infisical project. Shared `roles/` at the top.
 
 | Sub-project | Dir | Infisical project | Target | Does |
 |---|---|---|---|---|
-| **cloud** | `cloud/` | **infrastructure** / `prod` | the ONE fixed cloud control-plane VM | host + cloud compose stack (nginx, cloud-web SPA, cloud-server, pg/redis/nats, DbLab, TLS, cloudflared) |
-| **core** | `core/` | **vritti-core** / `<env>` (`/agent`) | ANY agent-hosted core VM (apw1, apw2, cloud dev core…) | bootstrap (base + docker + GHCR login) **and** deploy/enroll the `vritti-application-agent`, in one pass |
+| **cloud** | `cloud/` | **infrastructure** / `prod` | the ONE cloud control-plane VM | host + cloud compose stack (nginx, cloud-web SPA, cloud-server, pg/redis/nats, TLS, cloudflared) — control plane only |
+| **core** | `core/` | **vritti-core** / `<env>` (`/agent`) | ANY agent-hosted core VM (apw1, dev1, apw2…) | bootstrap (base + docker + GHCR login) **and** deploy/enroll the `vritti-application-agent`, in one pass; on dev VMs (`ENABLE_DBLAB=true`) also ZFS + DbLab |
 
 The **core stack itself** (pg, redis, nats, core-server, commerce, nginx) is materialized by the
 **agent** from cloud's signed desired-state — not by Ansible. `core/site.yml` only preps the host and
@@ -15,12 +15,12 @@ starts the agent.
 ## Layout
 
 ```
-roles/   base docker zfs tls geoip cloud_stack cloudflared agent      # shared by both sub-projects
+roles/   base docker zfs tls geoip cloud_stack cloudflared agent dblab ws-agent   # shared by the sub-projects
 requirements.yml
 
 cloud/                       # FIXED cloud VM · infrastructure/prod
   .infisical.json  ansible.cfg
-  inventory.yml              # one fixed host; IP from the CLOUD_TARGET_IP secret (no hardcode)
+  inventory.yml              # one host; IP from tofu via `just ansi-cloud <provider> <action>` (no hardcode)
   group_vars/cloud.yml
   site.yml                   # base+docker+zfs+tls+geoip+cloud_stack+cloudflared
   nginx.yml                  # re-render cloud nginx + hot reload (no full redeploy)
@@ -38,16 +38,20 @@ per-host value comes from Infisical, so Ansible needs no tofu/R2 creds.
 
 ## cloud — the fixed control-plane VM
 
-`cloud/.infisical.json` pins **infrastructure / prod**. The single host's IP comes from the
-`CLOUD_TARGET_IP` secret, so nothing is hardcoded. Run from `cloud/`:
+`cloud/.infisical.json` pins **infrastructure / prod**. Run it through the justfile — it targets the cloud VM's
+**active** provider, read from tofu state (`tofu/network/cloudflare` output `vm_ip`), never typed or kept in
+Infisical:
 
 ```bash
-ansible-galaxy collection install -r ../requirements.yml    # once
-cd cloud
-infisical run -- ansible-playbook site.yml                  # full provision / converge
-infisical run -- ansible-playbook nginx.yml                 # just re-render + reload nginx
-infisical run -- ansible-playbook update-cloud-images.yml   # bump cloud-server image + cloud-web bundle
+ansible-galaxy collection install -r requirements.yml       # once (from ansible/)
+just ansi-cloud images    # refresh cloud-server image + cloud-web bundle in place
+just ansi-cloud nginx     # re-render + hot-reload nginx
+just ansi-cloud all       # full converge: host + Postgres, migrations, cloud-server, nginx, backups, tunnel
+just move cloud excloud   # move the cloud VM to another provider (prepare, copy DB, start, flip DNS)
 ```
+
+`all` **refuses to start on an empty `/opt/vritti/pgdata`** (that would create a new, empty cloud DB). `just move` copies
+the data before starting; for a truly brand-new environment run `just ansi-cloud all fresh`.
 
 `cloud_stack` does **not** read cloud-server's app secrets from `infrastructure` — it exports them from
 the **vritti-cloud** project's `production` env (via a machine identity) at deploy time. This project is
@@ -61,15 +65,14 @@ purely by `--env`:
 
 ```bash
 cd core
-infisical run --env=apw1 --path=/agent -- ansible-playbook site.yml   # prod core (apw1, edge:managed)
-infisical run --env=dev  --path=/agent -- ansible-playbook site.yml   # cloud dev core (edge:external)
+just ansi-core apw1      # prod core — targets apw1's ACTIVE VM (IP from tofu state)
+just ansi-core dev1      # dev core (+ DbLab) — once dev1 is built
 ```
 
 **Per-env `/agent` secrets:**
 
 | Secret | Purpose |
 |---|---|
-| `TARGET_IP` | the VM's reserved public IP → `ansible_host` |
 | `GHCR_USERNAME`, `GHCR_TOKEN` | GHCR login (docker role) so the agent image can be pulled |
 | `DEPLOYMENT_ID`, `ENROLL_TOKEN` | agent enrollment (enroll token is single-use) |
 | `ALLOW_ACME_DNS` | `true` only where the deployment manages its own edge (opens `:53` for acme-dns); omit for `edge:external` VMs like the cloud dev core |
@@ -78,7 +81,16 @@ infisical run --env=dev  --path=/agent -- ansible-playbook site.yml   # cloud de
 `infisical run --env=apw2 --path=/agent -- ansible-playbook site.yml`. No file edits — that's the whole
 point of the shared play + placeholder inventory.
 
-### The cloud VM runs a core agent too (the dev core)
+### DbLab + the dev core live on dev1 (not the cloud VM)
+
+The cloud VM is control plane only. The dev core is its own agent-hosted VM (**dev1**, `tofu/dev1/`), run by
+the same `core/` play. Its env sets `ENABLE_DBLAB=true`, which adds the `zfs` role (sparse file-vdev pool) and
+the `dblab` role (DbLab container on the agent's network, restoring from apw1's pgBackRest repo in R2 — set
+`CORE_BACKREST_R2_ENDPOINT/_BUCKET/_ACCESS_KEY/_SECRET_KEY` + `CORE_BACKREST_REPO2_CIPHER_PASS` in that env, equal
+to apw1's). Its Zero-Trust tunnel (dblab., git.dev) connects with `just ansi-core-apw1-tunnel start dev1` and
+`TUNNEL_ORIGIN_SERVICES=dblab,gitea` in the env.
+
+### Historical: the cloud VM used to run a core agent too (the dev core)
 
 The cloud VM is provisioned by `cloud/` **and** hosts one `core` deployment — the dev core on
 `*.vrittiai.dev`. That deployment is **`edge: external`**: the agent runs only `core-server:3002` on the
@@ -100,6 +112,6 @@ reads the unprefixed `/agent` secrets above from **vritti-core**.
 - **Customer/core deployments never route secrets through Ansible** — the agent generates machine secrets
   on the VM and decrypts sealed human secrets locally. `core/` provides only the host + the agent's
   `deployment_id`/`enroll_token`; the secret-store connection arrives in the signed desired-state.
-- **Reserved IPs only** — every host IP is a reserved public IP supplied via a secret (`CLOUD_TARGET_IP`
-  / per-env `TARGET_IP`). Nothing touches unmanaged VMs.
+- **IPs from tofu state only** — every recipe targets a role's ACTIVE VM (`tofu/network/cloudflare` output
+  `vm_ip`); `just move` is the only thing that touches a non-active VM. No IP lives in Infisical.
 ```

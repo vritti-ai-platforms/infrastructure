@@ -1,5 +1,6 @@
 # cloud — cloud control plane. Ansible owns the host + the cloud compose stack (nginx + cloud-web
-# SPA + cloud-server + postgres/redis/nats + DbLab + TLS + Cloudflare tunnel). Core deployments
+# SPA + cloud-server + postgres/redis/nats + TLS + Cloudflare tunnel). Control plane ONLY — the dev core
+# and DbLab live on their own VM (dev1, the core play with ENABLE_DBLAB). Core deployments
 # (dev + prod vritti-core) are owned by the Go agent and are NOT provisioned here.
 - name: Provision cloud control plane
   hosts: cloud
@@ -9,9 +10,6 @@
       tags: [base, control-plane]
     - role: docker
       tags: [docker, control-plane]
-    - role: zfs
-      when: enable_zfs | default(false)
-      tags: [zfs, control-plane]
     - role: tls
       when: enable_tls | default(false)
       tags: [tls, control-plane]

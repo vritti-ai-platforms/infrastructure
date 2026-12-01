@@ -6,7 +6,7 @@
 # The cloud-server env (/opt/vritti/cloud/.env) is re-exported from the vritti-cloud `production` env
 # and rewritten BEFORE the recreate, so the new container picks up any changed/added vars (e.g. a new
 # ENCRYPTION_KEY). Nothing else is touched: no compose/nginx re-templating, no DB migrations, no
-# backups, and the infra services (postgres/redis/nats/dblab) are left running untouched. For a full
+# backups, and the infra services (postgres/redis/nats) are left running untouched. For a full
 # converge — or when a new cloud-server image ships schema changes that need migrating — run the full
 # `site.yml` (or apply migrations separately). Assumes the cloud VM was already provisioned by
 # `site.yml` once (oras + compose + dirs already exist).

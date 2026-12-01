@@ -1,10 +1,10 @@
 # Managed by Ansible (roles/cloud_stack). Edge routing for the cloud VM.
 #
 # PUBLIC listener (0.0.0.0:80/443) serves ONLY the genuinely public app surfaces:
-#   cloud.  -> cloud-web SPA (static) + /api -> cloud-server    *.vrittiai.dev -> dev core-server
-# Any other Host (admin./dblab./git.) is HARD-REFUSED with 444. Those never arrive on the
+#   cloud.  -> cloud-web SPA (static) + /api -> cloud-server    api. -> cloud-server
+# Any other Host (admin., clouddb., *.vrittiai.dev, …) is HARD-REFUSED with 444. Those never arrive on the
 # public IP — they come only through the cloudflared tunnel, which targets internal services
-# directly (see tofu network/zerotrust.tf). This is what makes Cloudflare Access unbypassable:
+# directly (see tofu network/cloudflare/zerotrust.tf). This is what makes Cloudflare Access unbypassable:
 # there is no public door to the admin surfaces to spoof a Host header at.
 #
 # ADMIN listener (:8080) is internal-only — never published to the host, reachable solely by
@@ -13,8 +13,7 @@
 # RESILIENCE: upstreams are proxied via a `set` variable + Docker's embedded DNS resolver
 # (127.0.0.1:11), NOT a literal proxy_pass host. A literal host is resolved once at startup and
 # nginx REFUSES TO START (`[emerg] host not found in upstream`) if the container is absent — which
-# is fatal here because core-server (dev core) is agent-managed and usually not running, and
-# cloud-server may still be booting. The variable form defers resolution to request time, so nginx
+# is fatal here because cloud-server may still be booting. The variable form defers resolution to request time, so nginx
 # always starts and returns 502 for a missing upstream instead of crash-looping.
 
 # WebSocket/SSE: cloud-server's /auth/status is a Server-Sent Events stream. Without buffering off
@@ -140,37 +139,7 @@ server {
     }
 }
 
-# *.vrittiai.dev — dev core (agent-managed). Proxied placeholder until the dev core stack is stood
-# up; nginx stays up and returns 502 while core-server is absent (variable upstream). Served under
-# the dedicated vrittiai.dev zone (first-level wildcard, proxied Full-Strict); the shared `vrittiai`
-# SAN cert covers *.vrittiai.dev.
-server {
-    listen 443 ssl;
-    http2 on;
-    server_name ~^.*\.vrittiai\.dev$;
-    resolver 127.0.0.11 valid=10s ipv6=off;
-
-    ssl_certificate     /etc/nginx/ssl/vrittiai.com.crt;
-    ssl_certificate_key /etc/nginx/ssl/vrittiai.com.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    client_max_body_size 25m;
-
-    location / {
-        set $dev_core core-server:3002;
-        proxy_pass http://$dev_core;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_buffering off;
-        proxy_read_timeout 3600s;
-    }
-}
-
-# Default 443 — refuse every other Host (spoofed admin./dblab./bare IP). The wildcard cert still
+# Default 443 — refuse every other Host (spoofed admin./bare IP/*.vrittiai.dev). The cert still
 # completes the TLS handshake, then this block drops the connection.
 server {
     listen 443 ssl default_server;

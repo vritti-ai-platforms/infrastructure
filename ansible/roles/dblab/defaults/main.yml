@@ -1,0 +1,29 @@
+---
+# Database Lab Engine on a DEV core VM (dev1): thin clones of the prod vritti-core DB for the dev deployment.
+# Enabled per VM with ENABLE_DBLAB=true in that env's /agent/ansible secrets (core/group_vars/core.yml).
+dblab_image: "registry.gitlab.com/postgres-ai/database-lab/dblab-server:3.5.0"
+# Clone image — MUST match the prod core Postgres major (18).
+dblab_pg_image: "postgresai/extended-postgres:18"
+
+# ZFS pool mount dir (must match zfs_mount_dir in core/group_vars/core.yml) + where server.yml lives.
+dblab_mount_dir: "/var/lib/dblab/pools"
+dblab_config_dir: "/opt/vritti/dblab"
+
+# Joins the agent's stack network so the dev1 Zero-Trust tunnel connector reaches dblab:2345 by name (no host
+# port is published; dblab. stays Access-gated).
+dblab_network: "vritti-core-net"
+
+# API token (dblab. is behind Zero-Trust anyway).
+dblab_verification_token: "{{ lookup('env', 'DBLAB_TOKEN') | default('vritti-dblab-dev', true) }}"
+
+# Physical restore source = the PROD core pgBackRest repo in R2 (stanza `core`), written by apw1's agent.
+# These are the SAME values apw1's agent uses — set them in the dev VM's env (/agent/ansible, unprefixed like
+# every core-play secret). DbLab numbers that R2 repo as its own repo1, but it is the core host's repo2, so the
+# cipher is the REPO2 (R2/shared) passphrase.
+core_backrest_stanza: "core"
+core_backrest_r2_endpoint: "{{ lookup('env', 'CORE_BACKREST_R2_ENDPOINT') }}"
+core_backrest_r2_bucket: "{{ lookup('env', 'CORE_BACKREST_R2_BUCKET') }}"
+core_backrest_r2_access_key: "{{ lookup('env', 'CORE_BACKREST_R2_ACCESS_KEY') }}"
+core_backrest_r2_secret_key: "{{ lookup('env', 'CORE_BACKREST_R2_SECRET_KEY') }}"
+core_backrest_repo2_cipher_pass: "{{ lookup('env', 'CORE_BACKREST_REPO2_CIPHER_PASS') }}"
+core_backrest_repo_path: "{{ lookup('env', 'CORE_BACKREST_REPO_PATH') | default('/pgbackrest', true) }}"

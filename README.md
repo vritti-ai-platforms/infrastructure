@@ -9,7 +9,7 @@ credentials arrive as env vars (nothing is committed; there is no ansible-vault)
 ## Layout
 
 ```
-tofu/          OpenTofu — reserved IPs, DNS, Zero-Trust tunnel/Access (network/), VMs (compute/)
+tofu/          OpenTofu — reserved IPs + SG (network/excloud/), DNS + Zero-Trust tunnel/Access (network/cloudflare/), VMs
 ansible/       VM provisioning — vm1 (cloud control plane + dev core) and vm2 (prod core)
 infisical/     Self-hosted Infisical stack (app + redis + postgres/pgBackRest + backups)
 images/        Shared container images (postgres-pgbackrest)
@@ -18,9 +18,10 @@ images/        Shared container images (postgres-pgbackrest)
 
 ## How it fits together
 
-- **`tofu/network`** — reserved public IPs, Cloudflare DNS, and the Zero-Trust tunnel + Access
-  (GitHub-org SSO) for the admin surfaces (`admin.`/`dblab.`/`git.dev`). Own state, so a compute
-  destroy never touches the IPs.
+- **`tofu/network/excloud`** — Excloud reserved public IPs + the shared core security group. Own
+  state, so a compute destroy never touches the IPs.
+- **`tofu/network/cloudflare`** — Cloudflare DNS (pointed at network/excloud's IPs) and the
+  Zero-Trust tunnel + Access (GitHub-org SSO) for the admin surfaces (`admin.`/`dblab.`/`git.dev`).
 - **`tofu/compute`** — the two VMs (`vritti-vm1`, `vritti-vm2`) on their reserved IPs.
 - **`ansible/`** — provisions the VMs. **vm1** = cloud control plane (compose stack) + the dev
   `vritti-core` deployment; **vm2** = the prod `vritti-core` deployment. The core stack itself is
@@ -43,7 +44,8 @@ images/        Shared container images (postgres-pgbackrest)
 
 ```bash
 # Provision (always via infisical run so state backend + providers get creds)
-infisical run -- tofu -chdir=tofu/network apply
+infisical run -- tofu -chdir=tofu/network/excloud apply
+infisical run -- tofu -chdir=tofu/network/cloudflare apply
 infisical run -- tofu -chdir=tofu/compute apply
 
 # Configure the VMs (inventory IPs come from tofu output)
