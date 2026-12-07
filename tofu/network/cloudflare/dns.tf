@@ -145,3 +145,68 @@ resource "cloudflare_record" "dev_acme_ns" {
   allow_overwrite = true
   comment         = "managed by tofu (dev1 acme-dns nameserver)"
 }
+
+# --- acme-dns delegation for VMs that run their OWN edge (agent nginx + bundled acme-dns) --------------------
+# The agent issues the *.<role>.vrittiai.com wildcard over DNS-01 through acme-dns on the VM, and before every
+# Let's Encrypt call it checks three records on the public resolvers (vritti-agents deploy/acme.go,
+# dnsDelegationReady):
+#   1. ns.<role>              A      -> the VM's public IP
+#   2. acme.<role>            NS     -> ns.<role>.vrittiai.com
+#   3. _acme-challenge.<role> CNAME  -> <uuid>.acme.<role>.vrittiai.com
+#
+# These used to be added by hand in the dashboard. That broke `just move apw1 aws`: the move repointed the
+# *.apw1 wildcard, but the hand-made ns.apw1 record stayed on the old Excloud IP — and a specific record
+# always beats the wildcard, so the agent sat on "awaiting dns delegation" forever. Managing them here
+# means ns.<role> follows local.vm_ip like every other record, so a move repoints it too.
+#
+# Only roles that are also in local.vm_provider get records (a role must have an IP to point at).
+locals {
+  acme_edge_roles = toset([for role in ["apw1"] : role if contains(keys(local.vm_provider), role)])
+
+  # Challenge CNAMEs only once their target is known (see var.acme_challenge_targets).
+  acme_challenge_roles = {
+    for role in local.acme_edge_roles : role => var.acme_challenge_targets[role]
+    if try(var.acme_challenge_targets[role], "") != ""
+  }
+}
+
+# 1. Nameserver host for the role's acme-dns. UNPROXIED — it must answer with the VM's own IP.
+resource "cloudflare_record" "acme_ns_host" {
+  for_each = local.acme_edge_roles
+
+  zone_id         = local.cf_zone_id
+  name            = "ns.${each.key}"
+  type            = "A"
+  content         = local.vm_ip[each.key]
+  proxied         = false
+  ttl             = 300
+  allow_overwrite = true # take over the old hand-made record
+  comment         = "managed by tofu (${each.key} acme-dns nameserver)"
+}
+
+# 2. Delegate the challenge zone acme.<role> to that nameserver. Never changes on a move.
+resource "cloudflare_record" "acme_zone_ns" {
+  for_each = local.acme_edge_roles
+
+  zone_id         = local.cf_zone_id
+  name            = "acme.${each.key}"
+  type            = "NS"
+  content         = "ns.${each.key}.${var.dns_zone_name}"
+  ttl             = 300
+  allow_overwrite = true
+  comment         = "managed by tofu (${each.key} acme-dns zone delegation)"
+}
+
+# 3. Point the wildcard's DNS-01 challenge name at the acme-dns account's subdomain.
+resource "cloudflare_record" "acme_challenge" {
+  for_each = local.acme_challenge_roles
+
+  zone_id         = local.cf_zone_id
+  name            = "_acme-challenge.${each.key}"
+  type            = "CNAME"
+  content         = each.value
+  proxied         = false
+  ttl             = 300
+  allow_overwrite = true
+  comment         = "managed by tofu (${each.key} acme-dns challenge)"
+}

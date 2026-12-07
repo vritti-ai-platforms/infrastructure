@@ -37,6 +37,10 @@ role from the old provider's `vms` (releases its IP). The code for every provide
 and `*.vrittiai.dev` on the cloud IP; adding dev1 moves them to dev1's own tunnel/IP (plus an unproxied
 `ns.vrittiai.dev` for dev1's acme-dns).
 
+**acme-dns records for apw1 are in code:** `ns.apw1` (A → apw1's active IP), `acme.apw1` (NS → `ns.apw1`) and
+`_acme-challenge.apw1` (CNAME → `var.acme_challenge_targets["apw1"]`) live in `network/cloudflare/dns.tf`, so
+`just move apw1 <provider>` repoints `ns.apw1` along with `*.apw1`. Don't add them by hand in the dashboard.
+
 **AWS notes:** Mumbai (`ap-south-1`), default VPC, one AZ. Instances are `t3a` (AMD x86 — every image
 is amd64-only, so no Graviton) with **standard** CPU credits (no burst billing), IMDSv2-only, encrypted
 gp3 root, no auto-assigned public IP (the Elastic IP is the only one), no EC2 key pair.
