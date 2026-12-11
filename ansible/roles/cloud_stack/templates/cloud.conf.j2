@@ -24,6 +24,16 @@ map $http_upgrade $connection_upgrade {
     ''      '';
 }
 
+# Hashed build assets: cache a found file for a year (content-addressed, so a new build ships new names), but never a
+# miss. A deploy can briefly serve the new shell before its chunks land; if that 404 carried the year-long header,
+# Cloudflare and browsers would keep serving it after the file arrives (cloud.vrittiai.com, 2026-12-11). `no-store` on
+# anything but a 200/304 lets a miss heal as soon as the asset exists.
+map $status $asset_cache_control {
+    200     "public, max-age=31536000, immutable";
+    304     "public, max-age=31536000, immutable";
+    default "no-store";
+}
+
 # HTTP — ACME challenge + redirect to https. Unknown hosts fall through to the 444 default on 443.
 server {
     listen 80 default_server;
@@ -68,11 +78,12 @@ server {
 
     # SPA client-side routing: serve the asset if it exists, else fall back to index.html.
     # Hashed build assets are content-addressed (the filename changes when the content changes), so
-    # cache them for a year and mark immutable — repeat loads are instant, and a new deploy never
-    # clashes because it ships new filenames. A missing asset returns 404 — NOT the index.html
-    # fallback — so a stale shell requesting an old chunk fails cleanly instead of receiving HTML.
+    # a found one is cached for a year and marked immutable — repeat loads are instant, and a new deploy
+    # never clashes because it ships new filenames. A missing asset returns 404 — NOT the index.html
+    # fallback — so a stale shell requesting an old chunk fails cleanly instead of receiving HTML — and
+    # that 404 is no-store ($asset_cache_control), so it is never cached past the asset's arrival.
     location ~* \.(?:js|css|woff2?|ttf|eot|otf|svg|png|jpg|jpeg|gif|ico|webp|map)$ {
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control $asset_cache_control always;
         try_files $uri =404;
     }
 
@@ -181,12 +192,10 @@ server {
         proxy_read_timeout 3600s;
     }
 
-    # Hashed build assets are content-addressed (the filename changes when the content changes), so
-    # cache them for a year and mark immutable — repeat loads are instant, and a new deploy never
-    # clashes because it ships new filenames. A missing asset returns 404 — NOT the index.html
-    # fallback — so a stale shell requesting an old chunk fails cleanly instead of receiving HTML.
+    # Hashed build assets: a found one is cached for a year and marked immutable; a miss returns a
+    # no-store 404 ($asset_cache_control) — never the index.html fallback, and never cached.
     location ~* \.(?:js|css|woff2?|ttf|eot|otf|svg|png|jpg|jpeg|gif|ico|webp|map)$ {
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control $asset_cache_control always;
         try_files $uri =404;
     }
 
