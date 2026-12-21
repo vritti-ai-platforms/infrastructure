@@ -27,5 +27,6 @@ variable "acme_challenge_targets" {
   type        = map(string)
   default = {
     apw1 = "3bedad01-7ce8-4384-98b4-9067dbce29d9.acme.apw1.vrittiai.com"
+    dev1 = "ea24ca74-5d26-4909-9da4-f884eae8372b.acme.dev1.vrittiai.com"
   }
 }

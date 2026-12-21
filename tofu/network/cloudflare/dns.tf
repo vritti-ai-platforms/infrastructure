@@ -51,6 +51,7 @@ locals {
   # wildcard was retired with that migration (cert + nginx moved to *.vrittiai.dev).
   dns_records = {
     "*.apw1" = { vm = "apw1", proxied = false } # *.apw1.vrittiai.com → apw1 VM (AP-West-1: India + Gulf)
+    "*.dev1" = { vm = "dev1", proxied = false } # *.dev1.vrittiai.com → dev1 VM (the dev deployment's own edge)
 
     # cloud. is PROXIED (orange cloud): DNS returns Cloudflare IPs (origin hidden), CF terminates
     # TLS + runs DDoS/WAF, then reaches nginx over the internet (Full-Strict, validated against the
@@ -162,7 +163,7 @@ resource "cloudflare_record" "dev_acme_ns" {
 #
 # Only roles that are also in local.vm_provider get records (a role must have an IP to point at).
 locals {
-  acme_edge_roles = toset([for role in ["apw1"] : role if contains(keys(local.vm_provider), role)])
+  acme_edge_roles = toset([for role in ["apw1", "dev1"] : role if contains(keys(local.vm_provider), role)])
 
   # Challenge CNAMEs only once their target is known (see var.acme_challenge_targets).
   acme_challenge_roles = {
