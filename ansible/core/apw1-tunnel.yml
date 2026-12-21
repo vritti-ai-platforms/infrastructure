@@ -39,7 +39,7 @@
     # host part of each ingress URL. cloudflared resolves these over docker DNS, so each one has to be a
     # container name or a network alias on this host. Asserted below rather than left to fail at
     # connection time. Override with -e tunnel_origin_services='["postgres"]' to bring up a subset.
-    # Per env: TUNNEL_ORIGIN_SERVICES in its /agent/ansible secrets, comma-separated (dev1: "dblab,gitea"); apw1
+    # Per env: TUNNEL_ORIGIN_SERVICES in its /agent/ansible secrets, comma-separated (dev1: "dblab-ui,gitea"); apw1
     # defaults to postgres.
     tunnel_origin_services: "{{ (lookup('env', 'TUNNEL_ORIGIN_SERVICES') | default('postgres', true)).split(',') | map('trim') | list }}"
 

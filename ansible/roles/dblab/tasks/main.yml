@@ -39,6 +39,21 @@
     driver: bridge
     state: present
 
+# DbLab checks each clone port by dialing the docker network's gateway (= this host) and counts a port free ONLY
+# on "connection refused" (engine/internal/provision/port_checker.go). UFW's default "deny incoming" DROPS that
+# traffic, so every dial times out, every port reads busy, and no clone can ever start. Let the docker private
+# ranges — never the internet — reach the clone port range. (AWS security groups don't open these ports either.)
+- name: Allow docker networks to reach the DbLab clone ports
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item }}"
+    to_port: "{{ dblab_port_from }}:{{ dblab_port_to }}"
+    proto: tcp
+    comment: "DbLab clone ports from docker networks"
+  loop:
+    - 172.16.0.0/12    # docker's default bridge pools (172.17–172.31)
+    - 192.168.0.0/16   # docker's fallback pools once 172.x runs out
+
 - name: Run DbLab (uses the docker socket to spin per-clone Postgres containers on the ZFS pool)
   community.docker.docker_container:
     name: dblab
@@ -60,3 +75,21 @@
     state: started
     # A changed server.yml only takes effect on restart.
     restart: "{{ dblab_config.changed }}"
+
+# The web UI: nginx serving the SPA and proxying /api to DbLab (dblab:2345) by name on the stack network. No
+# host port — the dev1 Zero-Trust tunnel reaches it as dblab-ui:80 (tofu/network/cloudflare/zerotrust.tf).
+- name: Run the DbLab web UI
+  community.docker.docker_container:
+    name: "{{ dblab_ui_name }}"
+    image: "{{ dblab_ui_image }}"
+    env:
+      DLE_HOST: dblab
+      DLE_PORT: "2345"
+    networks:
+      - name: "{{ dblab_network }}"
+    networks_cli_compatible: true
+    restart_policy: unless-stopped
+    memory: "64m"
+    log_driver: json-file
+    log_options: { max-size: "10m", max-file: "3" }
+    state: started

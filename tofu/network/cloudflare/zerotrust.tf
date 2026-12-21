@@ -48,7 +48,7 @@ locals {
     "clouddb" = { url = "tcp://postgres:5432", title = "Vritti Cloud DB" }
   }
   dev_tunnel_hosts = {
-    "dblab"   = { url = "http://dblab:2345", title = "Vritti DbLab" }
+    "dblab"   = { url = "http://dblab-ui:80", title = "Vritti DbLab" } # web UI; it proxies /api to dblab:2345
     "git.dev" = { url = "http://gitea:3000", title = "Vritti Git (dev)" }
   }
 
@@ -60,7 +60,7 @@ locals {
       }
     },
     # dev1 gets its own tunnel once it exists (connector: `just ansi-core-apw1-tunnel start dev1`, with the env's
-    # TUNNEL_ORIGIN_SERVICES=dblab,gitea). apw1's Access-gated DB tunnel lives in zerotrust-apw1.tf.
+    # TUNNEL_ORIGIN_SERVICES=dblab-ui,gitea). apw1's Access-gated DB tunnel lives in zerotrust-apw1.tf.
     local.dev_host == "dev1" ? {
       dev1 = { name = "vritti-dev1", hosts = local.dev_tunnel_hosts }
     } : {},

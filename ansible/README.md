@@ -93,7 +93,7 @@ the same `core/` play. Its env sets `ENABLE_DBLAB=true`, which adds the `zfs` ro
 the `dblab` role (DbLab container on the agent's network, restoring from apw1's pgBackRest repo in R2 — set
 `CORE_BACKREST_R2_ENDPOINT/_BUCKET/_ACCESS_KEY/_SECRET_KEY` + `CORE_BACKREST_REPO2_CIPHER_PASS` in that env, equal
 to apw1's). Its Zero-Trust tunnel (dblab., git.dev) connects with `just ansi-core-apw1-tunnel start dev1` and
-`TUNNEL_ORIGIN_SERVICES=dblab,gitea` in the env.
+`TUNNEL_ORIGIN_SERVICES=dblab-ui,gitea` in the env.
 
 ### Historical: the cloud VM used to run a core agent too (the dev core)
 

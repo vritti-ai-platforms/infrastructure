@@ -1,9 +1,25 @@
 ---
 # Database Lab Engine on a DEV core VM (dev1): thin clones of the prod vritti-core DB for the dev deployment.
 # Enabled per VM with ENABLE_DBLAB=true in that env's /agent/ansible secrets (core/group_vars/core.yml).
-dblab_image: "registry.gitlab.com/postgres-ai/database-lab/dblab-server:3.5.0"
+# 4.2.x: latest stable; its release tests cover Postgres 10–18 (3.5.0, from 2023, predates 18).
+dblab_image: "registry.gitlab.com/postgres-ai/database-lab/dblab-server:4.2.2"
 # Clone image — MUST match the prod core Postgres major (18).
-dblab_pg_image: "postgresai/extended-postgres:18"
+dblab_pg_image: "postgresai/extended-postgres:18-0.6.2"  # the image DbLab 4.2.2's own example pins
+
+# DbLab web UI — run as OUR container (fixed name, on the stack network) instead of DbLab's embeddedUI, whose
+# container is named after an instance id that changes when dblab is recreated and sits only on DbLab's own
+# network. Same image + env contract DbLab uses (DLE_HOST/DLE_PORT); the dev1 tunnel routes dblab. here.
+dblab_ui_image: "postgresai/ce-ui:4.2.2"   # keep in step with dblab_image's version
+dblab_ui_name: "dblab-ui"
+
+# DbLab's management login inside the restored copy of prod: prod's superuser + database (apw1's postgres
+# container: POSTGRES_USER / POSTGRES_DB). Restored with the copy itself — no password needed (local trust).
+dblab_db_username: "vritti_core_owner"
+dblab_db_name: "vritti_apw1"
+
+# Clone port range (provision.portPool in server.yml; the UFW rule in tasks opens it to docker networks only).
+dblab_port_from: 6000
+dblab_port_to: 6099
 # Each clone's Postgres shared_buffers — small, because dev1 is a 2 GB VM and every clone is a full Postgres.
 dblab_clone_shared_buffers: "128MB"
 
