@@ -11,9 +11,9 @@ variable "availability_zone" {
 }
 
 variable "vms" {
-  description = "VMs hosted on AWS — each gets an Elastic IP named vritti-<name>. Add dev1 here when it's built; remove one only after its DNS has moved (releases the IP)."
+  description = "VMs hosted on AWS — each gets an Elastic IP named vritti-<name>. Remove one only after its DNS has moved (releases the IP)."
   type        = list(string)
-  default     = ["cloud", "apw1"]
+  default     = ["cloud", "apw1", "dev1"]
 }
 
 variable "ssh_allowed_cidr" {

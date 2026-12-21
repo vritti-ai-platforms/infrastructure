@@ -9,10 +9,27 @@
     state: present
     update_cache: true
 
+# ZFS's read cache (ARC) defaults to half the RAM or more — on a small dev VM that starves the stack. The
+# modprobe option caps it at every module load (boot included); the sysfs write caps a module already loaded.
+- name: Cap the ZFS ARC at module load
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    content: "options zfs zfs_arc_max={{ zfs_arc_max_bytes }}\n"
+    mode: "0644"
+
 - name: Ensure the zfs kernel module is loaded
   community.general.modprobe:
     name: zfs
     state: present
+
+- name: Read the running ARC cap
+  ansible.builtin.slurp:
+    src: /sys/module/zfs/parameters/zfs_arc_max
+  register: zfs_arc_max_now
+
+- name: Cap the ZFS ARC on the running module
+  ansible.builtin.shell: "echo {{ zfs_arc_max_bytes }} > /sys/module/zfs/parameters/zfs_arc_max"
+  when: (zfs_arc_max_now.content | b64decode | trim) != (zfs_arc_max_bytes | string)
 
 - name: Ensure the vdev + mount directories exist
   ansible.builtin.file:

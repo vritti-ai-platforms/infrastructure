@@ -41,8 +41,12 @@ enable_dblab: "{{ lookup('env', 'ENABLE_DBLAB') | default('false', true) | bool 
 # ZFS pool backing the clones — a sparse FILE vdev on the root disk (VMs are root-only); grow as needed.
 zfs_pool: "dblab"
 zfs_vdev_file: "/opt/vritti/dblab/pool.img"
-zfs_vdev_size: "40G"
+# Must stay well under the root disk (dev1: 25 GB) — sparse, so a bigger file than the disk lets ZFS fill root.
+zfs_vdev_size: "8G"
 zfs_mount_dir: "/var/lib/dblab/pools"
+# ZFS read-cache (ARC) cap in bytes — 256 MiB, so DbLab fits beside the dev core on a 2 GB VM (the default is
+# half the RAM or more). Raise it with the VM size.
+zfs_arc_max_bytes: 268435456
 
 # Docker.
 docker_apt_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"

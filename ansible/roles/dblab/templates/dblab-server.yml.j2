@@ -27,7 +27,7 @@ databaseContainer:
 
 databaseConfigs:
   configs:
-    shared_buffers: 256MB
+    shared_buffers: {{ dblab_clone_shared_buffers }}
     max_connections: 100
 
 provision:

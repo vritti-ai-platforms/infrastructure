@@ -4,6 +4,8 @@
 dblab_image: "registry.gitlab.com/postgres-ai/database-lab/dblab-server:3.5.0"
 # Clone image — MUST match the prod core Postgres major (18).
 dblab_pg_image: "postgresai/extended-postgres:18"
+# Each clone's Postgres shared_buffers — small, because dev1 is a 2 GB VM and every clone is a full Postgres.
+dblab_clone_shared_buffers: "128MB"
 
 # ZFS pool mount dir (must match zfs_mount_dir in core/group_vars/core.yml) + where server.yml lives.
 dblab_mount_dir: "/var/lib/dblab/pools"

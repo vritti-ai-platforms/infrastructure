@@ -5,8 +5,8 @@
 module "vm" {
   source            = "../../modules/aws-vm"
   name              = "dev1"
-  instance_type     = "t3a.medium" # 2 vCPU / 4 GB, AMD x86 — dev core + DbLab; bump to t3a.large if clones need it
-  root_gib          = 60           # stack + Docker images + DbLab's ZFS pool file (restored prod copy + clones)
+  instance_type     = "t3a.small" # 2 vCPU / 2 GB, AMD x86 — dev core + DbLab; bump to t3a.medium (4 GB) if clones need it
+  root_gib          = 25          # stack + Docker images + DbLab's ZFS pool file (8 GB cap, core.yml); grows in place, never shrinks
   subnet_id         = data.terraform_remote_state.network.outputs.subnet_id
   sg_ids            = [data.terraform_remote_state.network.outputs.core_sg_id]
   admin_ssh_keys    = var.ADMIN_SSH_KEYS
