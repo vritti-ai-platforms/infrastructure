@@ -23,10 +23,11 @@ locals {
 
   # Which provider each VM's DNS points at. The VM must exist there — i.e. be listed in that provider's
   # network layer (var.vms → an IP) and have its <vm>/<provider> root applied. Cutover / move back = flip
-  # one word here and apply. dev1 joins this map when it's built (and *.vrittiai.dev moves to it).
+  # one word here and apply. dev1 is the dev deployment: *.vrittiai.dev, dblab. and git.dev follow it.
   vm_provider = {
     cloud = "aws"
     apw1  = "aws"
+    dev1  = "aws"
   }
 
   # try(): a provider layer that hosts nothing (or was fully destroyed) has no `ips` output — treat it as empty
