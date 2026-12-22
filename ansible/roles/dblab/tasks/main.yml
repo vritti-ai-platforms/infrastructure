@@ -23,6 +23,25 @@
     group: root
     mode: "0750"
 
+- name: Ensure the stack network exists (the agent creates it too; whoever runs first wins)
+  community.docker.docker_network:
+    name: "{{ dblab_network }}"
+    driver: bridge
+    state: present
+  register: dblab_stack_network
+
+# Clones must be reachable from the stack's containers (an external-database deployment points core-server at a
+# clone). A container can't reach the host's 127.0.0.1, so each clone also listens on the stack network's gateway —
+# read from docker here, never hard-coded, so a recreated network with another subnet is picked up on the next run.
+# The deployment's external DB host = this gateway; its port = the clone's (dblab_port_from–dblab_port_to).
+- name: Read the stack network's gateway (clone address for containers)
+  ansible.builtin.set_fact:
+    dblab_stack_gateway: "{{ dblab_stack_network.network.IPAM.Config[0].Gateway }}"
+
+- name: Show the clone address containers use
+  ansible.builtin.debug:
+    msg: "DbLab clones: host {{ dblab_stack_gateway }}, ports {{ dblab_port_from }}-{{ dblab_port_to }} (from the {{ dblab_network }} containers)"
+
 - name: Template the DbLab server config
   ansible.builtin.template:
     src: dblab-server.yml.j2
@@ -32,12 +51,6 @@
     mode: "0600"
   no_log: true
   register: dblab_config
-
-- name: Ensure the stack network exists (the agent creates it too; whoever runs first wins)
-  community.docker.docker_network:
-    name: "{{ dblab_network }}"
-    driver: bridge
-    state: present
 
 # DbLab checks each clone port by dialing the docker network's gateway (= this host) and counts a port free ONLY
 # on "connection refused" (engine/internal/provision/port_checker.go). UFW's default "deny incoming" DROPS that
@@ -75,9 +88,13 @@
     state: started
     # A changed server.yml only takes effect on restart.
     restart: "{{ dblab_config.changed }}"
+  register: dblab_container
 
 # The web UI: nginx serving the SPA and proxying /api to DbLab (dblab:2345) by name on the stack network. No
 # host port — the dev1 Zero-Trust tunnel reaches it as dblab-ui:80 (tofu/network/cloudflare/zerotrust.tf).
+# nginx resolves "dblab" ONCE at start; a restarted/recreated dblab usually gets a new IP on the stack network,
+# leaving the UI proxying to the old one (502, "Host is unreachable"). So the UI restarts whenever dblab did.
+# A dblab restart outside Ansible (crash, manual `docker restart dblab`) still needs `docker restart dblab-ui`.
 - name: Run the DbLab web UI
   community.docker.docker_container:
     name: "{{ dblab_ui_name }}"
@@ -93,3 +110,4 @@
     log_driver: json-file
     log_options: { max-size: "10m", max-file: "3" }
     state: started
+    restart: "{{ dblab_container.changed }}"

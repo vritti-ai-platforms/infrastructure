@@ -20,6 +20,8 @@ dblab_db_name: "vritti_apw1"
 # Clone port range (provision.portPool in server.yml; the UFW rule in tasks opens it to docker networks only).
 dblab_port_from: 6000
 dblab_port_to: 6099
+# The sync instance's shared_buffers (DbLab's example uses 2GB) — it only replays WAL, so small is enough here.
+dblab_sync_shared_buffers: "64MB"
 # Each clone's Postgres shared_buffers — small, because dev1 is a 2 GB VM and every clone is a full Postgres.
 dblab_clone_shared_buffers: "128MB"
 

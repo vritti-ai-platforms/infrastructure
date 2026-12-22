@@ -54,14 +54,15 @@ provision:
     to: {{ dblab_port_to }}
   useSudo: false
   keepUserPasswords: false
-  cloneAccessAddresses: "127.0.0.1"
+  # Loopback (SSH tunnels from a laptop) + the stack network's gateway (core-server & co. on an external-DB deployment).
+  # COMMA-separated, no spaces: DbLab turns each entry into `--publish <ip>:<port>:<port>` (provision/docker/docker.go).
+  cloneAccessAddresses: "127.0.0.1,{{ dblab_stack_gateway }}"
 
 retrieval:
-  # Fresh prod data = a FULL refresh (re-restore the latest backup from R2). Without the sync replica (off to save
-  # memory) the restored data never advances on its own, so snapshotting on a timer would only re-snapshot old data.
-  refresh:
-    timetable: "0 3 * * *"   # nightly at 03:00 UTC
-    skipStartRefresh: false
+  # No scheduled full refresh. In physical mode it is refused while the pool has any clone, and on a pool that
+  # already holds data the restore step skips itself ("Data directory is not empty") — so it never brings new
+  # data. Fresh data comes from the sync instance + the nightly snapshot scheduler below; a full refresh (UI
+  # button) is only for recovery, after the pool's data has been wiped.
   jobs:
     - physicalRestore
     - physicalSnapshot
@@ -70,9 +71,16 @@ retrieval:
       options:
         <<: *db_container
         tool: pgbackrest
-        # No sync replica: it would keep a second Postgres running all the time, too much for a 2 GB VM.
+        # The sync instance keeps the pool's data current: a standby Postgres replaying prod's archived WAL from R2
+        # (pgbackrest archive-get, same envs as the restore) all day. Without it the pool stays at its first restore
+        # and every scheduled snapshot repeats that data. One always-on Postgres — kept small for the 2 GB VM.
         sync:
-          enabled: false
+          enabled: true
+          healthCheck:
+            interval: 5
+            maxRetries: 200
+          configs:
+            shared_buffers: {{ dblab_sync_shared_buffers }}
         pgbackrest:
           stanza: "{{ core_backrest_stanza }}"
           delta: false
@@ -106,10 +114,14 @@ retrieval:
             maxRetries: 200
           configs:
             shared_buffers: {{ dblab_clone_shared_buffers }}
+        # DbLab's own scheduler (no host cron): a new snapshot of the pool every night, and an hourly cleanup that
+        # keeps the newest 7. Cleanup never deletes a snapshot that has a clone, a branch head, or a protected one.
         scheduler:
+          snapshot:
+            timetable: "30 21 * * *"  # every day 21:30 UTC = 03:00 IST
           retention:
             timetable: "0 * * * *"
-            limit: 2                  # keep 2 snapshots — the ZFS pool file is only 8 GB
+            limit: 7                  # a week of daily snapshots; each holds only that day's changes on ZFS
         envs: *backrest_envs
 
 cloning:
