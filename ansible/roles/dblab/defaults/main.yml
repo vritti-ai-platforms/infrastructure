@@ -18,8 +18,10 @@ dblab_db_username: "vritti_core_owner"
 dblab_db_name: "vritti_apw1"
 
 # Clone port range (provision.portPool in server.yml; the UFW rule in tasks opens it to docker networks only).
+# Ten ports, each with a matching devdb-<port>.vrittiai.com tunnel route (tofu/network/cloudflare/zerotrust.tf);
+# widening this range means widening that one too, or the extra clones have no tunnel.
 dblab_port_from: 6000
-dblab_port_to: 6099
+dblab_port_to: 6009
 # The sync instance's shared_buffers (DbLab's example uses 2GB) — it only replays WAL, so small is enough here.
 dblab_sync_shared_buffers: "64MB"
 # Each clone's Postgres shared_buffers — small, because dev1 is a 2 GB VM and every clone is a full Postgres.

@@ -259,6 +259,37 @@ ansi-core-agent-re-enroll env="":
     cd ansible/core && infisical run --env="$sel" --path=/agent/ansible -- \
       ansible-playbook site.yml --tags agent -e agent_reset=true -e "target_ip=$ip"
 
+# DbLab resets every role's password when it creates or resets a clone, except the user the clone was made with.
+# This gives vritti_core_app and gitea dev1's passwords (dev1-shared /db), creating the gitea login + schema if the
+# copy lacks them, so the dev1 deployment and dev-local (`pnpm db:tunnel:dev <port>` in vritti-core) can sign in.
+# Make the clone with DB user vritti_core_owner and dev1-shared /db DB_OWNER_PASSWORD; run this again after a Reset.
+# Give a DbLab clone on dev1 the app + gitea logins dev1 uses — pass the clone's port (6000-6009); asks if omitted
+dblab-clone-prep port="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    port="{{port}}"
+    [ -n "$port" ] || read -r -p "Clone port (6000-6009): " port
+    case "$port" in 600[0-9]) ;; *) echo "dblab-clone-prep: port must be 6000-6009 (got '$port')" >&2; exit 1;; esac
+    ip=$(just _active-ip dev1)
+    pw=$(cd ansible/core && infisical secrets get DB_OWNER_PASSWORD DB_APP_PASSWORD DB_GITEA_PASSWORD \
+      --env=dev1-shared --path=/db --plain --silent)
+    [ "$(printf '%s\n' "$pw" | grep -c .)" = 3 ] || { echo "could not read the three dev1-shared /db passwords" >&2; exit 1; }
+    echo "── preparing the clone on port $port (dev1 $ip) ──"
+    { printf '%s\n' "$pw"; cat <<'SQL'
+    ALTER ROLE vritti_core_app WITH LOGIN PASSWORD :'app';
+    SELECT 'CREATE ROLE gitea LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gitea') \gexec
+    ALTER ROLE gitea WITH LOGIN PASSWORD :'git';
+    CREATE SCHEMA IF NOT EXISTS gitea AUTHORIZATION gitea;
+    ALTER SCHEMA gitea OWNER TO gitea;
+    GRANT CONNECT ON DATABASE vritti_apw1 TO gitea;
+    SQL
+    } | ssh -o BatchMode=yes -o ConnectTimeout=10 "ubuntu@$ip" "set -e; read -r OWN; read -r APP; read -r GIT
+      c=\$(sudo docker ps -q --filter publish=$port | head -1)
+      [ -n \"\$c\" ] || { echo 'no DbLab clone publishes port $port' >&2; exit 1; }
+      sudo docker exec -i -e PGPASSWORD=\"\$OWN\" \"\$c\" psql \"host=127.0.0.1 port=$port user=vritti_core_owner dbname=vritti_apw1\" \
+        -v ON_ERROR_STOP=1 -v app=\"\$APP\" -v git=\"\$GIT\""
+    echo "── done: vritti_core_owner, vritti_core_app and gitea now sign in to the clone on $port with dev1's passwords ──"
+
 # The ONLY command that touches a role's NON-active VM. Steps — each asks: [y]es / [s]kip (already done) / [q]uit:
 #   1 prepare target host (no app/DB; core: + pre-pull images) — no downtime
 #   2 STOP the old VM's stack + copy its data (cloud: the DB; core: stack data + agent identity) — DOWNTIME starts

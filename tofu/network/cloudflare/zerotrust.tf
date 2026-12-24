@@ -47,10 +47,20 @@ locals {
     "admin"   = { url = "http://nginx:8080", title = "Vritti Admin" }
     "clouddb" = { url = "tcp://postgres:5432", title = "Vritti Cloud DB" }
   }
-  dev_tunnel_hosts = {
-    "dblab"   = { url = "http://dblab-ui:80", title = "Vritti DbLab" } # web UI; it proxies /api to dblab:2345
-    "git.dev" = { url = "http://gitea:3000", title = "Vritti Git (dev)" }
-  }
+  dev_tunnel_hosts = merge(
+    {
+      "dblab"   = { url = "http://dblab-ui:80", title = "Vritti DbLab" } # web UI; it proxies /api to dblab:2345
+      "git.dev" = { url = "http://gitea:3000", title = "Vritti Git (dev)" }
+    },
+    # One raw-TCP route per DbLab clone port (ansible roles/dblab dblab_port_from–dblab_port_to, 6000–6009), so any
+    # clone — whatever branch it was made from — is reachable with `pnpm db:tunnel:dev <port>` in vritti-core
+    # (cloudflared access tcp --hostname devdb-<port>.vrittiai.com --url localhost:6000). Clones publish on the
+    # vritti-core-net gateway, not on a docker name; `dblab-clones` is a hosts entry the dev1 connector gets from
+    # ansible/core/apw1-tunnel.yml, read from DbLab's config on each start, so no IP lives here. The connector reaches
+    # it through ufw's docker-range rule. First-level labels (devdb-6003, not 6003.devdb) for the free Universal SSL
+    # cert. 6000 is the dev1 deployment's own clone: tunnelling to it touches the deployment's database.
+    { for port in range(6000, 6010) : "devdb-${port}" => { url = "tcp://dblab-clones:${port}", title = "Vritti Dev DB ${port}" } },
+  )
 
   tunnels = merge(
     {

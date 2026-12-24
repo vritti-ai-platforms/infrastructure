@@ -40,8 +40,12 @@
     # container name or a network alias on this host. Asserted below rather than left to fail at
     # connection time. Override with -e tunnel_origin_services='["postgres"]' to bring up a subset.
     # Per env: TUNNEL_ORIGIN_SERVICES in its /agent/ansible secrets, comma-separated (dev1: "dblab-ui,gitea"); apw1
-    # defaults to postgres.
+    # defaults to postgres. dblab-clones (dev1's devdb-<port> routes) is NOT listed there: it is a hosts entry this
+    # play adds itself (see "Read the address DbLab publishes clones on").
     tunnel_origin_services: "{{ (lookup('env', 'TUNNEL_ORIGIN_SERVICES') | default('postgres', true)).split(',') | map('trim') | list }}"
+
+    # DbLab's config on a dev VM (roles/dblab: dblab_config_dir + server.yml). Absent on apw1.
+    dblab_server_config: "/opt/vritti/dblab/server.yml"
 
   tasks:
     # Defaulted inside the test rather than in vars: an undefined variable would otherwise blow up as a
@@ -153,6 +157,29 @@
             tunnel_network_specs: "{{ (tunnel_network_specs | default([])) + [{'name': item}] }}"
           loop: "{{ tunnel_networks }}"
 
+        # DbLab clones publish their ports on an ADDRESS, not a docker name: the stack network's gateway, which
+        # roles/dblab reads from docker and writes into DbLab's cloneAccessAddresses (next to 127.0.0.1). tofu's
+        # devdb-<port> routes target the name `dblab-clones`; this maps it to that same address, so no IP lives in
+        # tofu and the connector always dials where the clones really listen. A recreated network is picked up by
+        # re-running `--tags dblab`, then this play. No DbLab config on this host (apw1) = no entry.
+        - name: Read the address DbLab publishes clones on
+          ansible.builtin.shell:
+            executable: /bin/bash
+            cmd: |
+              set -euo pipefail
+              [ -f "{{ dblab_server_config }}" ] || exit 0
+              sed -n 's/^ *cloneAccessAddresses: *"\([^"]*\)".*/\1/p' "{{ dblab_server_config }}" \
+                | tr ',' '\n' | { grep -v '^127\.' || true; } | head -n 1
+          register: dblab_clone_address_probe
+          changed_when: false
+          check_mode: false # read-only probe; must run under --check or the fact below is unset
+
+        - name: Map dblab-clones to that address
+          ansible.builtin.set_fact:
+            tunnel_etc_hosts: >-
+              {{ {'dblab-clones': dblab_clone_address_probe.stdout | trim}
+                 if (dblab_clone_address_probe.stdout | trim) | length > 0 else {} }}
+
         # "if not exists" — pull:not_present skips the registry entirely when the image is already local,
         # so a restart on a metered or briefly offline host still works.
         - name: Ensure the cloudflared image is present
@@ -169,6 +196,7 @@
               TUNNEL_TOKEN: "{{ lookup('env', 'CF_TUNNEL_TOKEN') }}"
             networks: "{{ tunnel_network_specs }}"
             networks_cli_compatible: true
+            etc_hosts: "{{ tunnel_etc_hosts if tunnel_etc_hosts else omit }}"
             restart_policy: unless-stopped
             memory: "128m"
             state: started
@@ -180,6 +208,7 @@
           ansible.builtin.debug:
             msg: >-
               Tunnel started: '{{ tunnel_container }}' joined {{ tunnel_networks | join(', ') }},
-              serving {{ tunnel_origin_services | join(', ') }}. The Cloudflare tunnel should go Healthy
+              serving {{ tunnel_origin_services | join(', ') }}{{ (', dblab-clones → ' ~ tunnel_etc_hosts['dblab-clones'])
+              if tunnel_etc_hosts else '' }}. The Cloudflare tunnel should go Healthy
               within ~10s — check `docker logs {{ tunnel_container }}`. Then from a laptop:
               `pnpm db:tunnel:apw1` for Postgres.
