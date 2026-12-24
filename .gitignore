@@ -36,3 +36,7 @@ backup/.env.backup
 
 # Local admin-IP override (per-machine SSH allow-list, written by `just ip-update`)
 tofu/**/admin.auto.tfvars
+
+# Python bytecode (Ansible filter plugins compile on load)
+__pycache__/
+*.pyc

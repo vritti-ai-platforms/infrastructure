@@ -53,7 +53,7 @@ locals {
       "git.dev" = { url = "http://gitea:3000", title = "Vritti Git (dev)" }
     },
     # One raw-TCP route per DbLab clone port (ansible roles/dblab dblab_port_from–dblab_port_to, 6000–6009), so any
-    # clone — whatever branch it was made from — is reachable with `pnpm db:tunnel:dev <port>` in vritti-core
+    # clone — whatever branch it was made from — is reachable with `pnpm db:tunnel:dev1 <port>` in vritti-core
     # (cloudflared access tcp --hostname devdb-<port>.vrittiai.com --url localhost:6000). Clones publish on the
     # vritti-core-net gateway, not on a docker name; `dblab-clones` is a hosts entry the dev1 connector gets from
     # ansible/core/apw1-tunnel.yml, read from DbLab's config on each start, so no IP lives here. The connector reaches
