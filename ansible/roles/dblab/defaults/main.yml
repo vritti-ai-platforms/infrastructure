@@ -17,6 +17,25 @@ dblab_ui_name: "dblab-ui"
 dblab_db_username: "vritti_core_owner"
 dblab_db_name: "vritti_apw1"
 
+# This env's own database logins, baked into every snapshot by templates/dblab-logins.sql.j2 (run by DbLab's
+# promotion step before it snapshots), so every clone — and every Reset — signs in with this env's passwords and
+# no production password hash survives into a snapshot. Links in /agent/ansible to the env's -shared /db folder
+# (dev1: DBLAB_*_PASSWORD = ${dev1-shared.db.DB_*_PASSWORD}). Only SCRAM verifiers reach the VM (filter_plugins/scram.py).
+dblab_app_username: "vritti_core_app"
+dblab_gitea_username: "gitea"
+dblab_owner_password: "{{ lookup('env', 'DBLAB_OWNER_PASSWORD') }}"
+dblab_app_password: "{{ lookup('env', 'DBLAB_APP_PASSWORD') }}"
+dblab_gitea_password: "{{ lookup('env', 'DBLAB_GITEA_PASSWORD') }}"
+# Where that SQL lives: on the host, and at the same files inside DbLab — /opt/vritti/dblab is mounted at
+# /home/dblab/configs (tasks: Run DbLab), and DbLab hands its own mounts to the promotion container.
+dblab_preprocess_dir: "{{ dblab_config_dir }}/preprocess"
+dblab_preprocess_container_dir: "/home/dblab/configs/preprocess"
+# provision.keepUserPasswords. true = a clone keeps the snapshot's logins (this env's, from the SQL above), so no
+# per-clone prep; false = DbLab sets a random password on every login role except dblab_db_username at each
+# Create/Reset. Turn it on only once no snapshot from before the SQL remains (those still hold production's
+# hashes, which a clone would then keep): a new pool, or after deleting/rotating out the older snapshots.
+dblab_keep_user_passwords: true
+
 # Clone port range (provision.portPool in server.yml; the UFW rule in tasks opens it to docker networks only).
 # Ten ports, each with a matching devdb-<port>.vrittiai.com tunnel route (tofu/network/cloudflare/zerotrust.tf);
 # widening this range means widening that one too, or the extra clones have no tunnel.

@@ -15,6 +15,18 @@
       from this env's /agent/ansible secrets. They must equal what apw1's agent uses for its R2 repo.
     quiet: true
 
+- name: Require this env's database passwords (baked into every snapshot)
+  ansible.builtin.assert:
+    that:
+      - dblab_owner_password | length > 0
+      - dblab_app_password | length > 0
+      - dblab_gitea_password | length > 0
+    fail_msg: >-
+      DBLAB_OWNER_PASSWORD / DBLAB_APP_PASSWORD / DBLAB_GITEA_PASSWORD are missing from this env's /agent/ansible
+      secrets. Link them to the env's -shared /db folder (DB_OWNER_PASSWORD / DB_APP_PASSWORD / DB_GITEA_PASSWORD).
+    quiet: true
+  no_log: true
+
 - name: Create the DbLab config dir
   ansible.builtin.file:
     path: "{{ dblab_config_dir }}"
@@ -22,6 +34,24 @@
     owner: root
     group: root
     mode: "0750"
+
+- name: Create the snapshot preprocessing dir
+  ansible.builtin.file:
+    path: "{{ dblab_preprocess_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+# Root-only is enough: DbLab runs psql in the promotion container as the image's default user, root.
+- name: Write the snapshot login SQL (SCRAM verifiers only, never a plain password)
+  ansible.builtin.template:
+    src: dblab-logins.sql.j2
+    dest: "{{ dblab_preprocess_dir }}/10-logins.sql"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
 
 - name: Ensure the stack network exists (the agent creates it too; whoever runs first wins)
   community.docker.docker_network:

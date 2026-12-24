@@ -259,11 +259,11 @@ ansi-core-agent-re-enroll env="":
     cd ansible/core && infisical run --env="$sel" --path=/agent/ansible -- \
       ansible-playbook site.yml --tags agent -e agent_reset=true -e "target_ip=$ip"
 
-# DbLab resets every role's password when it creates or resets a clone, except the user the clone was made with.
-# This gives vritti_core_app and gitea dev1's passwords (dev1-shared /db), creating the gitea login + schema if the
-# copy lacks them, so the dev1 deployment and dev-local (`pnpm db:tunnel:dev <port>` in vritti-core) can sign in.
-# Make the clone with DB user vritti_core_owner and dev1-shared /db DB_OWNER_PASSWORD; run this again after a Reset.
-# Give a DbLab clone on dev1 the app + gitea logins dev1 uses — pass the clone's port (6000-6009); asks if omitted
+# REPAIR ONLY — not part of the normal workflow. Every DbLab snapshot already carries dev1's logins (roles/dblab:
+# templates/dblab-logins.sql.j2 + keepUserPasswords: true), so a new or Reset clone signs in with dev1-shared /db's
+# passwords as-is. Use this only if a clone's vritti_core_app / gitea logins were changed by hand: it sets them back
+# to dev1's (creating the gitea login + schema if missing). It signs in as vritti_core_owner with dev1's password.
+# Reset a DbLab clone's app + gitea logins to dev1's — pass the clone's port (6000-6009); asks if omitted
 dblab-clone-prep port="":
     #!/usr/bin/env bash
     set -euo pipefail

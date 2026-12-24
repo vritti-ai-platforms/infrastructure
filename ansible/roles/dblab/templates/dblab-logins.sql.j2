@@ -1,0 +1,30 @@
+-- Managed by Ansible (roles/dblab). DbLab runs this in its promotion container before every snapshot
+-- (physicalSnapshot.options.promotion.queryPreprocessing), so each snapshot — and every clone or Reset made from
+-- it — carries this env's logins instead of production's. Passwords are SCRAM-SHA-256 verifiers, never plain text.
+-- One transaction, stop on the first error: a failure fails the snapshot instead of leaving production's hashes in.
+\set ON_ERROR_STOP on
+BEGIN;
+
+ALTER ROLE {{ dblab_db_username }} WITH LOGIN PASSWORD '{{ dblab_owner_password | scram_sha256(dblab_db_username) }}';
+ALTER ROLE {{ dblab_app_username }} WITH LOGIN PASSWORD '{{ dblab_app_password | scram_sha256(dblab_app_username) }}';
+
+-- Gitea's own login and schema (production's copy may not have them).
+SELECT 'CREATE ROLE {{ dblab_gitea_username }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ dblab_gitea_username }}') \gexec
+ALTER ROLE {{ dblab_gitea_username }} WITH LOGIN PASSWORD '{{ dblab_gitea_password | scram_sha256(dblab_gitea_username) }}';
+CREATE SCHEMA IF NOT EXISTS {{ dblab_gitea_username }} AUTHORIZATION {{ dblab_gitea_username }};
+ALTER SCHEMA {{ dblab_gitea_username }} OWNER TO {{ dblab_gitea_username }};
+GRANT CONNECT ON DATABASE {{ dblab_db_name }} TO {{ dblab_gitea_username }};
+
+-- Every other login role copied from production gets a random password, as DbLab's own reset does.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT rolname FROM pg_roles
+           WHERE rolcanlogin AND rolname NOT IN ('{{ dblab_db_username }}', '{{ dblab_app_username }}', '{{ dblab_gitea_username }}')
+  LOOP
+    EXECUTE format('ALTER ROLE %I PASSWORD %L', r.rolname, md5(random()::text || clock_timestamp()::text));
+  END LOOP;
+END
+$$;
+
+COMMIT;

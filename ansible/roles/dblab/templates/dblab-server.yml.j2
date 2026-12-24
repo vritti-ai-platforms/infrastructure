@@ -53,7 +53,8 @@ provision:
     from: {{ dblab_port_from }}
     to: {{ dblab_port_to }}
   useSudo: false
-  keepUserPasswords: false
+  # true: a clone keeps the snapshot's logins, which templates/dblab-logins.sql.j2 sets to this env's passwords.
+  keepUserPasswords: {{ dblab_keep_user_passwords | bool | lower }}
   # Loopback (SSH tunnels from a laptop) + the stack network's gateway (core-server & co. on an external-DB deployment).
   # COMMA-separated, no spaces: DbLab turns each entry into `--publish <ip>:<port>:<port>` (provision/docker/docker.go).
   cloneAccessAddresses: "127.0.0.1,{{ dblab_stack_gateway }}"
@@ -112,6 +113,11 @@ retrieval:
           healthCheck:
             interval: 5
             maxRetries: 200
+          # Before each snapshot: run the SQL files here (10-logins.sql — this env's logins, SCRAM verifiers).
+          # A file, not `inline`: DbLab logs every psql command it runs, and inline SQL would land in its log.
+          queryPreprocessing:
+            queryPath: "{{ dblab_preprocess_container_dir }}"
+            maxParallelWorkers: 1
           configs:
             shared_buffers: {{ dblab_clone_shared_buffers }}
         # DbLab's own scheduler (no host cron): a new snapshot of the pool every night, and an hourly cleanup that
