@@ -47,6 +47,11 @@ on:
         required: false
         type: string
         default: ''
+      docker_cache:
+        description: 'Keep the Docker layers in the GitHub cache between builds. Worth it only for an image that is slow to build and rarely changes: saving them takes minutes'
+        required: false
+        type: boolean
+        default: true
     outputs:
       image_tag:
         description: 'The full image tag that was pushed'
@@ -159,8 +164,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: ${{ inputs.docker_cache && 'type=gha' || '' }}
+          cache-to: ${{ inputs.docker_cache && 'type=gha,mode=max' || '' }}
 
       # Remove untagged image versions left behind when a tag (e.g. latest-main or the same
       # version-branch) is re-pushed to a new digest. Scoped to this service's package only.
