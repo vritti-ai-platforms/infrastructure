@@ -17,18 +17,13 @@ on:
         required: false
         type: string
         default: '.'
-      node_version:
-        description: 'Node.js version'
-        required: false
-        type: string
-        default: '26'
       package_json_path:
         description: 'Path to package.json for version (default: ./package.json)'
         required: false
         type: string
         default: './package.json'
       skip_lint_test:
-        description: 'Skip lint and test job'
+        description: 'Not read any more: each repo lints and tests in its own jobs before it calls this. Accepted until no caller sends it'
         required: false
         type: boolean
         default: false
@@ -67,35 +62,8 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
-  lint-and-test:
-    if: ${{ inputs.skip_lint_test != true }}
-    runs-on: ${{ inputs.runner }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ inputs.node_version }}
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run linter
-        run: pnpm lint
-
-      - name: Run tests
-        run: pnpm test
-
   build:
     runs-on: ${{ inputs.runner }}
-    needs: lint-and-test
-    if: ${{ always() && (needs.lint-and-test.result == 'success' || needs.lint-and-test.result == 'skipped') }}
     permissions:
       contents: read
       packages: write
@@ -170,15 +138,16 @@ jobs:
           cache-from: ${{ inputs.docker_cache && 'type=gha' || '' }}
           cache-to: ${{ inputs.docker_cache && 'type=gha,mode=max' || '' }}
 
-      # Remove untagged image versions left behind when a tag (e.g. latest-main or the same
-      # version-branch) is re-pushed to a new digest. Scoped to this service's package only.
-      - name: Delete untagged GHCR images
+      # Pushing a tag again leaves the image it named before without a tag. The newest five of those stay, over all
+      # branches, so a bad deploy can go back to one by pointing the tag at it; older ones are deleted. Only this
+      # service's package is touched
+      - name: Delete old GHCR images
         if: ${{ github.event_name != 'pull_request' }}
         uses: dataaxiom/ghcr-cleanup-action@v1.2.2
         with:
           owner: ${{ github.repository_owner }}
           packages: ${{ inputs.service_name }}
-          delete-untagged: true
+          keep-n-untagged: 5
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate build summary
