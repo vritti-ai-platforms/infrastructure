@@ -90,7 +90,7 @@ jobs:
         run: pnpm lint
 
       - name: Run tests
-        run: pnpm test || true
+        run: pnpm test
 
   build:
     runs-on: ${{ inputs.runner }}
