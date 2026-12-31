@@ -21,7 +21,7 @@ on:
         description: 'Node.js version'
         required: false
         type: string
-        default: '20'
+        default: '26'
       package_json_path:
         description: 'Path to package.json for version (default: ./package.json)'
         required: false
